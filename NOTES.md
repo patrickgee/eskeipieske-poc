@@ -5,6 +5,8 @@ to `/dev/ttyACM0`, before we started changing anything.
 
 ## Hardware
 
+- Board: 01Space ESP32-C3 with a 0.42" 72x40 SSD1306 OLED on I2C
+  (SDA GPIO5, SCL GPIO6) — see `oled.py`
 - Chip: ESP32-C3 (QFN32), revision v0.4 — single-core RISC-V, WiFi + BLE
 - Flash: 4 MB embedded XMC flash (manufacturer 46, device 4016)
 - Crystal: 40 MHz
@@ -41,17 +43,23 @@ Used (non-erased) regions — everything else is erased 0xFF:
 |-------------------|-------|------------------------------------------|
 | 0x000000–0x005000 | 20 KB | bootloader                               |
 | 0x008000–0x009000 | 4 KB  | partition table                          |
-| 0x00e000–0x05e000 | 320 KB | app (starts at the standard 0x10000)    |
+| 0x00e000–0x05e000 | 320 KB | otadata (0xe000) + app (0x10000)         |
 
 - Nothing above 0x5e000 was ever written — the egg never had more firmware
   than this.
 - The NVS region (0x9000–0xe000) is erased → the sketch never stored
   settings.
-- Our first scan reported "no partition table anywhere". That was a bug in
-  our scanner: it searched for the entry magic as bytes `50 AA`, but the
-  magic 0x50AA is stored little-endian, i.e. `AA 50` on flash. Fixed in
-  `identify_firmware.py` — re-run it (it reuses the cached dump) to see
-  the actual table.
+- Our first scans reported "no partition table anywhere". Two scanner bugs:
+  the entry magic was searched as `50 AA` (wrong endianness — fixed), and
+  the 16-byte label was read at byte offset 16 instead of 12 (magic 2 +
+  type 1 + subtype 1 + offset 4 + size 4 = 12), so short labels looked
+  empty and parsing aborted. The garbled "candidates" from the buggy run
+  were label tails: `ata` = otadata, `fs` = spiffs, `dump` = coredump.
+- Inferred table (the fixed script confirms it on re-run):
+  nvs @0x9000, otadata @0xe000 (8 KB), app @0x10000, `fs` (SPIFFS)
+  @0x290000 (1408 KB), `dump` (coredump) @0x3f0000 (64 KB).
+- otadata (0xe000–0x10000) is written → the bootloader boots the app via
+  OTA data.
 
 ## Backup
 
@@ -68,6 +76,9 @@ Used (non-erased) regions — everything else is erased 0xFF:
   bootloader, always works). Caches the dump in `flash_dump.bin`;
   `--refresh` re-reads it. Keep the dump out of git (4 MB binary, may
   contain secrets once we flag them).
+- `flash_micropython.py` — downloads the latest ESP32_GENERIC_C3
+  MicroPython image, flashes it (`--erase-all`), uploads `sound_lab.py`
+  with mpremote and runs a beep smoke test.
 
 ## Next: sound experiments
 
@@ -76,11 +87,13 @@ Used (non-erased) regions — everything else is erased 0xFF:
 - The ESP32-C3 has **no DAC** — every sound is a PWM square wave from the
   LEDC peripheral. Perfect for beeps, sirens and melodies; not for playing
   recorded audio.
-- Wiring: speaker between **GPIO4** and **GND** (change `SPEAKER_PIN` in
-  `sound_lab.py` if you use another pin). A piezo buzzer can be connected
-  directly; a small 8 Ω speaker needs a ~100 Ω resistor in series, because
-  a GPIO pin may only source ~20 mA.
-- Plan: flash MicroPython (ESP32_GENERIC_C3 build) so we can experiment
-  interactively from the REPL. The original firmware is backed up (above).
-- `sound_lab.py` runs on the egg and provides `tone`, `beep`, `sweep`,
-  `siren` and `melody`.
+- Wiring: speaker between **GPIO4** and **GND**. No series resistor is
+  available, so `sound_lab.py` defaults to a low duty cycle (12.5 %) to
+  keep the average current down; a piezo can be driven at full duty.
+  If the board resets or the pin gets hot, a resistor is really needed.
+- `flash_micropython.py` flashes MicroPython (ESP32_GENERIC_C3) and
+  uploads the sound lab. The original firmware is backed up (above).
+- `sound_lab.py` provides `tone`, `beep`, `sweep`, `siren` and `melody`.
+- `oled.py` (0.42" SSD1306) is ready for display experiments later; it
+  needs the `ssd1306` module, which we can install with mpremote once
+  MicroPython is on the board.

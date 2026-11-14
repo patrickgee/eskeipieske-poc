@@ -136,7 +136,9 @@ def parse_partition_table(dump, offset=PARTITION_TABLE_OFFSET):
             break
         p_type, p_subtype = entry[2], entry[3]
         part_offset, part_size = struct.unpack_from("<II", entry, 4)
-        label = cstr(entry[16:32])
+        # Entry layout: magic(2) type(1) subtype(1) offset(4) size(4)
+        # -> the 16-byte label starts at byte offset 12, not 16.
+        label = cstr(entry[12:28])
         if p_type > 1 or not label or part_size == 0 or part_offset >= len(dump):
             break
         if p_type == 0:

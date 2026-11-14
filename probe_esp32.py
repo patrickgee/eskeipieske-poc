@@ -28,9 +28,26 @@ def read_until_quiet(ser, quiet_seconds=0.5, max_seconds=3.0):
     return bytes(data)
 
 
+def send(ser, data):
+    """Write to the port without ever hanging forever.
+
+    If the board never reads the bytes (e.g. it is running a compiled
+    sketch that ignores serial input) the OS buffer fills up and a plain
+    write() would block indefinitely. A write timeout turns that into
+    a diagnostic instead of a hang.
+    """
+    try:
+        ser.write(data)
+        return True
+    except serial.SerialTimeoutException:
+        print("[!] Board did not accept the data (write timed out) -")
+        print("    it is probably not reading serial input.")
+        return False
+
+
 def main():
     try:
-        ser = serial.Serial(PORT, BAUD, timeout=0.1)
+        ser = serial.Serial(PORT, BAUD, timeout=0.1, write_timeout=1.0)
     except serial.SerialException as exc:
         sys.exit(
             f"Could not open {PORT}: {exc}\n"
@@ -46,18 +63,16 @@ def main():
         print()
 
         # 2. Try to reach a REPL: Enter, then Ctrl+C twice.
-        ser.write(b"\r\n")
+        send(ser, b"\r\n")
         time.sleep(0.2)
-        ser.write(b"\x03\x03")
+        send(ser, b"\x03\x03")
         banner = read_until_quiet(ser)
         print("=== Output after Ctrl+C ===")
         print(banner.decode(errors="replace") or "(no response)")
         print()
 
         # 3. Ask whatever is listening to identify itself.
-        ser.write(
-            b"import sys; print(sys.implementation); print(sys.platform)\r\n"
-        )
+        send(ser, b"import sys; print(sys.implementation); print(sys.platform)\r\n")
         ident = read_until_quiet(ser)
         print("=== Identification ===")
         print(ident.decode(errors="replace") or "(no response)")
@@ -66,7 +81,7 @@ def main():
         # 4. If it is MicroPython/CircuitPython, list the files.
         lowered = ident.lower()
         if b"micropython" in lowered or b"circuitpython" in lowered:
-            ser.write(b"import os; print(os.listdir())\r\n")
+            send(ser, b"import os; print(os.listdir())\r\n")
             listing = read_until_quiet(ser)
             print("=== Filesystem ===")
             print(listing.decode(errors="replace"))

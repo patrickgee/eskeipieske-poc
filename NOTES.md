@@ -80,6 +80,26 @@ Used (non-erased) regions — everything else is erased 0xFF:
   MicroPython image, flashes it (`--erase-all`), uploads `sound_lab.py`
   with mpremote and runs a beep smoke test.
 
+## Troubleshooting
+
+- **mpremote REPL: keys not echoed, no response.** Usually a stale session
+  (the board reset while connected), a second terminal holding the port
+  (the readers split the bytes, so the echo vanishes), or the board
+  brownout-resetting. In order: press Enter, then Ctrl+C twice, then
+  Ctrl+D (soft reset — prints the banner and `>>>`); exit with Ctrl+]
+  and start `mpremote` again; make sure only one terminal uses
+  `/dev/ttyACM0`; check the port with `pyserial-ports`; unplug/replug
+  the USB cable to power-cycle (the egg boots fine with the speaker
+  attached — the pin is silent until PWM starts).
+- **Board dies when the speaker plays at full duty.** Brownout from
+  driving a coil speaker without a series resistor. Unplug the speaker,
+  power-cycle, lower `DUTY` in `sound_lab.py` (e.g. `0x4000`), re-upload
+  with `mpremote connect /dev/ttyACM0 cp sound_lab.py :`, reconnect the
+  speaker.
+- **Sanity check without the REPL:** `mpremote exec "print('alive')"`.
+- **Worst case:** restore the original firmware with
+  `esptool --port /dev/ttyACM0 write_flash 0 flash_dump.bin`.
+
 ## Next: sound experiments
 
 - Goal: a tiny speaker on one GPIO pin, and we find out what sounds the
@@ -88,9 +108,10 @@ Used (non-erased) regions — everything else is erased 0xFF:
   LEDC peripheral. Perfect for beeps, sirens and melodies; not for playing
   recorded audio.
 - Wiring: speaker between **GPIO4** and **GND**. No series resistor is
-  available, so `sound_lab.py` defaults to a low duty cycle (12.5 %) to
-  keep the average current down; a piezo can be driven at full duty.
-  If the board resets or the pin gets hot, a resistor is really needed.
+  available. `sound_lab.py` defaults to the maximum duty (50 %) for
+  volume — the first tests at 12.5 % were too quiet. If the board resets
+  or the pin gets hot, lower `DUTY` (e.g. `0x4000`); a coil speaker at
+  full duty without a resistor is on the edge.
 - `flash_micropython.py` flashes MicroPython (ESP32_GENERIC_C3) and
   uploads the sound lab. The original firmware is backed up (above).
 - `sound_lab.py` provides `tone`, `beep`, `sweep`, `siren` and `melody`.

@@ -5,11 +5,11 @@ Wiring (no series resistor available):
   speaker -  ->  GND
 
 Without a series resistor the GPIO pin drives the speaker directly:
-  * A piezo buzzer is fine like this - pass duty=0x8000 for full volume.
+  * A piezo buzzer is fine like this.
   * A magnetic speaker (a coil) draws far more current than a GPIO pin
-    can safely source. The low default DUTY keeps the average current
-    down. If the board resets, the USB connection drops or the pin gets
-    hot, stop and add a ~100 ohm resistor before trying again.
+    can safely source. DUTY is at maximum for volume; if the board
+    resets, the USB connection drops or the pin gets hot, lower DUTY
+    (e.g. 0x4000) and add a ~100 ohm resistor before trying again.
 
 The ESP32-C3 has no DAC, so every sound is a square wave generated with
 the LEDC PWM peripheral. That is perfect for beeps, sirens and melodies -
@@ -27,7 +27,7 @@ import time
 from machine import PWM, Pin
 
 SPEAKER_PIN = 4   # the pin the speaker is connected to
-DUTY = 0x2000     # 12.5 % duty - gentle on the pin without a series resistor (piezo: 0x8000)
+DUTY = 0x8000     # 50 % duty - loudest square wave (quieter: 0x4000, 0x2000)
 
 NOTE_FREQS = {
     "C4": 262, "D4": 294, "E4": 330, "F4": 349, "G4": 392, "A4": 440,

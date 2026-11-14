@@ -30,7 +30,7 @@ DUMP_FILE = Path("flash_dump.bin")
 
 APP_DESC_MAGIC = struct.pack("<I", 0xABCD5432)  # esp_app_desc_t.magic_word
 PARTITION_TABLE_OFFSET = 0x8000
-PARTITION_ENTRY_MAGIC = b"\x50\xaa"
+PARTITION_ENTRY_MAGIC = b"\xaa\x50"  # little-endian on flash of 0x50AA
 
 APP_SUBTYPES = {0x00: "factory", 0x20: "test"}
 APP_SUBTYPES.update({0x10 + i: f"ota_{i}" for i in range(16)})

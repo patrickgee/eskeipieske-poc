@@ -7,9 +7,10 @@ Automates the firmware steps of the sound-lab plan:
    micropython.org (cached in this directory; delete the file to re-download)
 2. flashes it with esptool (--erase-all wipes the old Arduino sketch and
    its partitions - the original firmware is backed up in flash_dump.bin)
-3. uploads sound_lab.py, main.py and oled.py with mpremote (main.py plays
-   the boot jingle - without it the board stays silent at start-up;
-   oled.py is the display driver the OLED waveform/waterfall needs)
+3. uploads sound_lab.py, main.py, oled.py and melodies.py with mpremote
+   (main.py plays the boot jingle - without it the board stays silent at
+   start-up; oled.py is the display driver the OLED waveform/waterfall
+   needs; melodies.py defines the melodies for Speaker.playlist())
 4. installs the ssd1306 display module with mip if it is missing on the
    board (oled.py and the OLED visualization import it)
 5. runs a short beep as a smoke test, then resets the board so the new
@@ -17,8 +18,8 @@ Automates the firmware steps of the sound-lab plan:
 
 With --scripts-only, steps 1-2 are skipped and the already-running
 MicroPython board is just updated with the latest sound_lab.py,
-main.py and oled.py (plus the ssd1306 module if missing) - use this
-for day-to-day script changes.
+main.py, oled.py and melodies.py (plus the ssd1306 module if missing)
+- use this for day-to-day script changes.
 
 Every script is syntax-checked before upload: a file that is not valid
 Python (e.g. a shell command pasted into it) aborts the run instead of
@@ -57,6 +58,7 @@ FIRMWARE_PAGE = "https://micropython.org/download/ESP32_GENERIC_C3/"
 SOUND_LAB = Path("sound_lab.py")
 MAIN = Path("main.py")
 OLED = Path("oled.py")
+MELODIES = Path("melodies.py")
 SSD1306_URL = (
     "github:micropython/micropython-lib/"
     "micropython/drivers/display/ssd1306/ssd1306.py"
@@ -247,6 +249,8 @@ def upload_and_test(port):
         check_syntax(MAIN)
     if OLED.exists():
         check_syntax(OLED)
+    if MELODIES.exists():
+        check_syntax(MELODIES)
 
     if Path(port).exists() and not os.access(port, os.R_OK | os.W_OK):
         print(f"[!] {port} is not writable by this user - if mpremote cannot")
@@ -276,6 +280,14 @@ def upload_and_test(port):
             f"[!] {OLED} not found - the OLED visualization needs it "
             "(it applies the panel's column offset)."
         )
+
+    if MELODIES.exists():
+        if not upload_file(mpremote, port, MELODIES):
+            sys.exit("Could not upload melodies.py.")
+        print("melodies.py uploaded - melody definitions for Speaker.playlist().")
+    else:
+        print(f"[!] {MELODIES} not found - playlist() examples that import")
+        print("    melodies need it on the board.")
 
     if not board_has_ssd1306(mpremote, port):
         install_ssd1306(mpremote, port)
@@ -311,8 +323,9 @@ def main():
     parser.add_argument(
         "--scripts-only", action="store_true",
         help="skip downloading/flashing firmware; upload the latest "
-             "sound_lab.py, main.py and oled.py to the running board only "
-             "(and install the ssd1306 module with mip if missing)",
+             "sound_lab.py, main.py, oled.py and melodies.py to the "
+             "running board only (and install the ssd1306 module with "
+             "mip if missing)",
     )
     args = parser.parse_args()
 

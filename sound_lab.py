@@ -13,6 +13,8 @@ waterfall: a history of the last tones as bars on a time axis that
 scrolls right to left, bar height = pitch, silence/gaps left blank.
 Pick with visualization("waveform" | "waterfall" | "none"); the volume
 is the global PWM duty cycle, set with duty(percent).
+Speaker.playlist() plays several melodies one after another and/or
+loops one melody a number of times.
 
 The display also keeps updating while nothing plays, so the waterfall
 history slides out and the screen is blank a few seconds after the
@@ -413,13 +415,18 @@ class Speaker:
             percent = _duty if duty is None else duty
             self.pwm.freq(int(freq))
             self.pwm.duty_u16(percent * 655)  # duty in %, scaled to 16 bit
-            if _visualization == "waveform":
-                self._show_waveform(int(freq), seconds)
-            elif _visualization == "waterfall":
-                self._show_waterfall(int(freq), seconds)
-            else:
-                time.sleep(seconds)
-            self.pwm.duty_u16(0)
+            try:
+                if _visualization == "waveform":
+                    self._show_waveform(int(freq), seconds)
+                elif _visualization == "waterfall":
+                    self._show_waterfall(int(freq), seconds)
+                else:
+                    time.sleep(seconds)
+            finally:
+                # always silence the buzzer, even if the play was
+                # interrupted (e.g. Ctrl-C during a long playlist) -
+                # an exception must never leave the PWM running
+                self.pwm.duty_u16(0)
             self._record(int(freq), seconds)
         finally:
             self._busy -= 1
@@ -468,6 +475,69 @@ class Speaker:
         finally:
             self._busy -= 1
 
+    def playlist(self, melodies, times=1, between_gap=0.5):
+        """Play melodies one after another, optionally looping.
+
+        `melodies` is either a single melody (a list of notes, as in
+        melodies.py) or a list of melodies played in order; an entry of
+        such a list may also be a (melody, n) tuple, playing that melody
+        n times in a row. The whole program runs `times` times.
+
+        A silence of `between_gap` seconds separates the melodies (also
+        between two loops); it is not played after the very last melody.
+        Pass between_gap=0 to loop a melody seamlessly.
+
+        Examples:
+          spk.playlist(melodies.engine_melody, times=4)
+          spk.playlist([melodies.mechanical_watch, melodies.upbeat_melody])
+          spk.playlist([(melodies.engine_melody, 4), melodies.sonar_ping])
+        """
+        if times < 1:
+            raise ValueError("times must be at least 1")
+        if between_gap < 0:
+            between_gap = 0
+        program = self._as_program(melodies)
+        self._busy += 1
+        try:
+            for loop in range(times):
+                for index, entry in enumerate(program):
+                    if (
+                        isinstance(entry, tuple)
+                        and len(entry) == 2
+                        and isinstance(entry[0], list)
+                    ):
+                        melody, repeat = entry
+                    else:
+                        melody, repeat = entry, 1
+                    for repetition in range(repeat):
+                        self.melody(melody)
+                        last = (
+                            loop == times - 1
+                            and index == len(program) - 1
+                            and repetition == repeat - 1
+                        )
+                        if not last and between_gap > 0:
+                            self._gap(between_gap)
+        finally:
+            self._busy -= 1
+
+    @staticmethod
+    def _as_program(melodies):
+        """Normalize a playlist() argument into a list of melodies.
+
+        A single melody (its entries are notes: strings, numbers or
+        (note, seconds) tuples) becomes a one-entry program; a list of
+        melodies (entries are lists, or (melody, n) tuples) is used as
+        the program itself. Melodies are lists while note entries are
+        strings/numbers/tuples, so the first entry tells the two apart.
+        """
+        first = melodies[0] if len(melodies) else None
+        if isinstance(first, list):
+            return list(melodies)
+        if isinstance(first, tuple) and len(first) == 2 and isinstance(first[0], list):
+            return list(melodies)
+        return [melodies]
+
     def siren(self, cycles=3, bottom=400, top=1200, step_seconds=0.02):
         """Sweep up and down like a police siren.
 
@@ -502,5 +572,3 @@ class Speaker:
             print("demo done")
         finally:
             self._busy -= 1
-
-

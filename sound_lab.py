@@ -13,14 +13,28 @@ import time
 
 SPEAKER_PIN = 4  # GPIO driving the buzzer/speaker - change to match the wiring
 
-# Note name -> frequency in Hz (covers the octaves used by the effects)
-NOTES = {
-    "C4": 262, "D4": 294, "E4": 330, "F4": 349,
-    "G4": 392, "A4": 440, "B4": 494,
-    "C5": 523, "D5": 587, "E5": 659, "F5": 698,
-    "G5": 784, "A5": 880, "B5": 988,
-    "C6": 1047, "D6": 1175, "E6": 1319, "G6": 1568, "C7": 2093,
-}
+# Semitone offsets within an octave, used to compute note frequencies
+_SEMITONES = {"C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11}
+
+
+def note_freq(name):
+    """Return the frequency in Hz for a note name like 'C4' or 'A#3'.
+
+    Equal temperament with A4 = 440 Hz, so every octave works. (The old
+    lookup table only knew C4..C7 and silently turned anything lower
+    into silence, which is why low melodies played only a few tones.)
+    """
+    letter = name[0].upper()
+    if letter not in _SEMITONES:
+        raise ValueError(f"unknown note letter in {name!r}")
+    semitone = _SEMITONES[letter]
+    if name[1] == "#":
+        semitone += 1
+        octave = int(name[2:])
+    else:
+        octave = int(name[1:])
+    midi = (octave + 1) * 12 + semitone
+    return round(440 * 2 ** ((midi - 69) / 12))
 
 
 class Speaker:
@@ -45,9 +59,20 @@ class Speaker:
         self.tone(880, seconds)
 
     def melody(self, notes, note_seconds=0.15, gap=0.02):
-        """Play a list of note names (or integers as Hz), e.g. ["C5", "E5"]."""
+        """Play a list of note names (or integers as Hz), e.g. ["C5", "E5"].
+
+        Note names in any octave are supported. Unparseable names are
+        announced and skipped instead of silently becoming silence.
+        """
         for note in notes:
-            freq = note if isinstance(note, int) else NOTES.get(note, 0)
+            if isinstance(note, int):
+                freq = note
+            else:
+                try:
+                    freq = note_freq(note)
+                except (ValueError, IndexError):
+                    print(f"melody: skipping unknown note {note!r}")
+                    continue
             self.tone(freq, note_seconds)
             time.sleep(gap)
 

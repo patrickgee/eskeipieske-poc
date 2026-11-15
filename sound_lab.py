@@ -12,14 +12,19 @@ SCL GPIO6 - see NOTES.md) shows either the tone's waveform or a
 waterfall: a history of the last tones as bars on a time axis that
 scrolls right to left, bar height = pitch, silence/gaps left blank.
 Pick with visualization("waveform" | "waterfall" | "none"); the volume
-is the global PWM duty cycle, set with duty(percent). The display is
-optional: if the driver or panel is missing the sound still plays and
-only a hint is printed.
+is the global PWM duty cycle, set with duty(percent).
+
+The display also keeps updating while nothing plays, so the waterfall
+history slides out and the screen is blank a few seconds after the
+last tone. A small timer does this only while something is on screen
+to move and stops itself once the screen is blank; in "none" mode it
+never runs at all. The display is optional: if the driver or panel is
+missing the sound still plays and only a hint is printed.
 """
 
 import math
 import time
-from machine import I2C, Pin, PWM
+from machine import I2C, Pin, PWM, Timer
 
 SPEAKER_PIN = 4  # GPIO driving the buzzer/speaker - change to match the wiring
 
@@ -33,6 +38,8 @@ DISPLAY_ADDR = 0x3C  # usual SSD1306 I2C address (0x3D on some boards)
 DISPLAY_WIDTH = 72
 DISPLAY_HEIGHT = 40
 WAVEFORM_FPS = 20    # target frames per second while a tone plays
+IDLE_FRAME_MS = 100  # idle refresh period: the screen keeps updating after
+                     # the last tone until it is blank, then the timer stops
 
 # --- waterfall visualization -------------------------------------------------
 WATERFALL_PPS = 24        # scroll speed: pixels per second (72 px = 3 s)
@@ -42,6 +49,7 @@ WATERFALL_F_MAX = 4000.0  # pitch scale top (Hz): full-height bar
 # --- global settings, changed with duty() and visualization() ----------------
 _duty = 30                # PWM duty cycle in percent (volume)
 _visualization = "waveform"  # "waveform", "waterfall" or "none"
+_speaker = None           # the most recent Speaker (owns display and timer)
 
 
 def duty(percent=None):
@@ -71,9 +79,12 @@ def visualization(mode=None):
     "waveform"  the playing tone's wave (default)
     "waterfall" history of the last tones: bars on a time axis that
                 scrolls right to left, height = pitch, silence/gaps blank
-    "none"      nothing
+    "none"      nothing - the display is blanked once and then not
+                touched again (no timer, no load at all)
 
-    Called without an argument it only returns the current value.
+    The display also keeps updating after the last tone, so the
+    waterfall slides out and the screen goes blank. Called without an
+    argument it only returns the current value.
     """
     global _visualization
     if mode is not None:
@@ -81,6 +92,8 @@ def visualization(mode=None):
         if mode not in ("waveform", "waterfall", "none"):
             raise ValueError('visualization must be "waveform", "waterfall" or "none"')
         _visualization = mode
+        if _speaker is not None:
+            _speaker._on_mode_change()
     return _visualization
 
 
@@ -115,7 +128,13 @@ class Speaker:
         self.pwm = PWM(Pin(pin))
         self.pwm.duty_u16(0)  # silence: 0 % duty cycle
         self._history = []    # finished tones and gaps for the waterfall
+        self._busy = 0        # > 0 while a tone/gap/melody is in progress
+        self._idle_t0 = 0     # ticks of the last recorded tone/gap
+        self._timer = None    # idle refresh timer, started only when needed
         self.display = self._init_display()
+        global _speaker
+        _speaker = self
+        self._ensure_idle_timer()
 
     @staticmethod
     def _init_display():
@@ -173,8 +192,79 @@ class Speaker:
             print(f"[sound_lab] OLED init failed ({exc}) - continuing without display")
             return None
 
+    # --- idle display refresh -------------------------------------------------
+
+    def _stop_idle_timer(self):
+        """Stop the idle refresh timer (safe to call more than once)."""
+        if self._timer is not None:
+            try:
+                self._timer.deinit()
+            except ValueError:
+                pass  # already stopped
+            self._timer = None
+
+    def _ensure_idle_timer(self):
+        """Start the idle refresh timer if the current mode needs one.
+
+        The timer only exists while the display has something to do:
+        "none" never starts it (no load at all), and the timer stops
+        itself once the screen is blank (see _idle_tick).
+        """
+        if self.display is None or _visualization == "none":
+            return
+        if self._timer is None:
+            self._timer = Timer(-1)
+            self._timer.init(
+                period=IDLE_FRAME_MS, mode=Timer.PERIODIC, callback=self._idle_tick
+            )
+
+    def _on_mode_change(self):
+        """Apply a visualization() change to the display immediately."""
+        if self.display is None:
+            return
+        if _visualization == "none":
+            # one blank frame, then the display is not touched again
+            del self._history[:]
+            self.display.fill(0)
+            self.display.show()
+            self._stop_idle_timer()
+        else:
+            self._idle_t0 = time.ticks_ms()  # idle scroll starts from now
+            self._ensure_idle_timer()
+
+    def _idle_tick(self, _timer):
+        """Timer callback: keep the OLED updating while nothing plays.
+
+        Waterfall: slides the history further left every IDLE_FRAME_MS
+        until everything has left the screen, then blanks it once and
+        stops the timer. Waveform: blanks the frozen last frame once
+        and stops the timer. While a tone, gap or melody is in progress
+        (_busy) it returns immediately, so it never draws over a live
+        frame or blanks the screen between two notes.
+        """
+        if self._busy or self.display is None:
+            return
+        if _visualization == "waterfall":
+            shift = time.ticks_diff(time.ticks_ms(), self._idle_t0) / 1000
+            if not self._history or shift * WATERFALL_PPS >= DISPLAY_WIDTH:
+                # everything has slid off the left edge: blank, then rest
+                self.display.fill(0)
+                self.display.show()
+                self._stop_idle_timer()
+                return
+            total = 0.0
+            for _, d in self._history:
+                total += d
+            self._draw_waterfall(self._history, total, shift, None)
+        else:
+            # waveform: the frozen last frame is stale - blank it once
+            self.display.fill(0)
+            self.display.show()
+            self._stop_idle_timer()
+
     def _record(self, freq, seconds):
         """Add a finished tone (freq 0 = silence) to the waterfall history."""
+        self._idle_t0 = time.ticks_ms()  # idle scrolling measures from here
         if self.display is None:
             return
         self._history.append((freq, seconds))
@@ -188,12 +278,17 @@ class Speaker:
                 cut = min(i + 1, len(self._history) - 1)  # never drop the newest
                 del self._history[:cut]
                 break
+        self._ensure_idle_timer()
 
     def _gap(self, seconds):
         """Stay silent for `seconds`, recorded as a gap in the history."""
-        self.pwm.duty_u16(0)
-        time.sleep(seconds)
-        self._record(0, seconds)
+        self._busy += 1
+        try:
+            self.pwm.duty_u16(0)
+            time.sleep(seconds)
+            self._record(0, seconds)
+        finally:
+            self._busy -= 1
 
     def _show_waveform(self, freq, seconds):
         """Animate the tone's waveform on the OLED for `seconds`.
@@ -230,6 +325,47 @@ class Speaker:
             if rest > 0:
                 time.sleep_ms(rest)
 
+    def _draw_waterfall(self, entries, total, shift, label):
+        """Draw one waterfall frame: bars for (freq, duration) entries.
+
+        The newest entry ends `shift` seconds left of the right edge:
+        during playback shift is 0, so the current tone grows at the
+        edge; while idle, shift grows and everything slides left. Bar
+        height is the pitch (log scale), gaps have height 0 and are
+        left blank. label=None leaves the bottom line empty, so the
+        screen can become completely blank while idle.
+        """
+        disp = self.display
+        pps = WATERFALL_PPS
+        baseline = DISPLAY_HEIGHT - 11  # bottom pixel of the bar area
+        max_h = baseline + 1            # a bar can reach the top of the area
+        log_span = math.log(WATERFALL_F_MAX / WATERFALL_F_MIN)
+        disp.fill(0)
+        t_start = 0.0
+        for f, d in entries:
+            t_end = t_start + d
+            x_right = DISPLAY_WIDTH - 1 - (total - t_end + shift) * pps
+            x_left = DISPLAY_WIDTH - 1 - (total - t_start + shift) * pps
+            if f > 0:
+                frac = math.log(f / WATERFALL_F_MIN) / log_span
+                if frac < 0.0:
+                    frac = 0.0
+                elif frac > 1.0:
+                    frac = 1.0
+                h = 1 + int(frac * (max_h - 1))
+                x0 = int(x_left)
+                x1 = int(x_right)
+                if x0 < 0:
+                    x0 = 0
+                if x1 > DISPLAY_WIDTH - 1:
+                    x1 = DISPLAY_WIDTH - 1
+                if x1 >= x0:
+                    disp.fill_rect(x0, baseline - h + 1, x1 - x0 + 1, h, 1)
+            t_start = t_end
+        if label is not None:
+            disp.text(label, 0, DISPLAY_HEIGHT - 10, 1)
+        disp.show()
+
     def _show_waterfall(self, freq, seconds):
         """Animate the tone as a bar on a scrolling time axis.
 
@@ -244,10 +380,6 @@ class Speaker:
         if disp is None or seconds < 1 / WAVEFORM_FPS:
             time.sleep(seconds)
             return
-        pps = WATERFALL_PPS
-        baseline = DISPLAY_HEIGHT - 11  # bottom pixel of the bar area
-        max_h = baseline + 1            # a bar can reach the top of the area
-        log_span = math.log(WATERFALL_F_MAX / WATERFALL_F_MIN)
         frames = max(1, int(seconds * WAVEFORM_FPS))
         frame_s = seconds / frames
         label = f"{freq}Hz"
@@ -258,30 +390,7 @@ class Speaker:
             total = 0.0
             for _, d in entries:
                 total += d
-            disp.fill(0)
-            t_start = 0.0
-            for f, d in entries:
-                t_end = t_start + d
-                x_right = DISPLAY_WIDTH - 1 - (total - t_end) * pps
-                x_left = DISPLAY_WIDTH - 1 - (total - t_start) * pps
-                if f > 0:
-                    frac = math.log(f / WATERFALL_F_MIN) / log_span
-                    if frac < 0.0:
-                        frac = 0.0
-                    elif frac > 1.0:
-                        frac = 1.0
-                    h = 1 + int(frac * (max_h - 1))
-                    x0 = int(x_left)
-                    x1 = int(x_right)
-                    if x0 < 0:
-                        x0 = 0
-                    if x1 > DISPLAY_WIDTH - 1:
-                        x1 = DISPLAY_WIDTH - 1
-                    if x1 >= x0:
-                        disp.fill_rect(x0, baseline - h + 1, x1 - x0 + 1, h, 1)
-                t_start = t_end
-            disp.text(label, 0, DISPLAY_HEIGHT - 10, 1)
-            disp.show()
+            self._draw_waterfall(entries, total, 0.0, label)
             rest = int(frame_s * 1000) - time.ticks_diff(time.ticks_ms(), t0)
             if rest > 0:
                 time.sleep_ms(rest)
@@ -294,22 +403,26 @@ class Speaker:
         for this one tone; silence (freq 0) still lasts the full
         duration and shows as a gap in the waterfall.
         """
-        if freq <= 0:
+        self._busy += 1
+        try:
+            if freq <= 0:
+                self.pwm.duty_u16(0)
+                time.sleep(seconds)  # silence still lasts the full duration
+                self._record(0, seconds)
+                return
+            percent = _duty if duty is None else duty
+            self.pwm.freq(int(freq))
+            self.pwm.duty_u16(percent * 655)  # duty in %, scaled to 16 bit
+            if _visualization == "waveform":
+                self._show_waveform(int(freq), seconds)
+            elif _visualization == "waterfall":
+                self._show_waterfall(int(freq), seconds)
+            else:
+                time.sleep(seconds)
             self.pwm.duty_u16(0)
-            time.sleep(seconds)
-            self._record(0, seconds)
-            return
-        percent = _duty if duty is None else duty
-        self.pwm.freq(int(freq))
-        self.pwm.duty_u16(percent * 655)  # duty in %, scaled to 16 bit
-        if _visualization == "waveform":
-            self._show_waveform(int(freq), seconds)
-        elif _visualization == "waterfall":
-            self._show_waterfall(int(freq), seconds)
-        else:
-            time.sleep(seconds)
-        self.pwm.duty_u16(0)
-        self._record(int(freq), seconds)
+            self._record(int(freq), seconds)
+        finally:
+            self._busy -= 1
 
     def beep(self, seconds=0.2):
         """A single short beep."""
@@ -330,50 +443,62 @@ class Speaker:
         show up as blank columns in the waterfall. Unparseable names
         are announced and skipped instead of silently becoming silence.
         """
-        for item in notes:
-            if isinstance(item, (tuple, list)) and len(item) == 2:
-                name, seconds = item
-            else:
-                name, seconds = item, note_seconds
-            if seconds is None:
-                seconds = note_seconds
-            if isinstance(name, str) and name.lower() == "gap":
-                self._gap(seconds)
-                continue
-            if isinstance(name, (int, float)):
-                freq = name
-            else:
-                try:
-                    freq = note_freq(name)
-                except (ValueError, IndexError):
-                    print(f"melody: skipping unknown note {name!r}")
+        self._busy += 1
+        try:
+            for item in notes:
+                if isinstance(item, (tuple, list)) and len(item) == 2:
+                    name, seconds = item
+                else:
+                    name, seconds = item, note_seconds
+                if seconds is None:
+                    seconds = note_seconds
+                if isinstance(name, str) and name.lower() == "gap":
+                    self._gap(seconds)
                     continue
-            self.tone(freq, seconds)
-            self._gap(gap)
+                if isinstance(name, (int, float)):
+                    freq = name
+                else:
+                    try:
+                        freq = note_freq(name)
+                    except (ValueError, IndexError):
+                        print(f"melody: skipping unknown note {name!r}")
+                        continue
+                self.tone(freq, seconds)
+                self._gap(gap)
+        finally:
+            self._busy -= 1
 
     def siren(self, cycles=3, bottom=400, top=1200, step_seconds=0.02):
         """Sweep up and down like a police siren.
 
         The steps are shorter than one display frame, so nothing is
         animated while the sweep runs - the sweep does show up in the
-        waterfall history afterwards.
+        waterfall history afterwards and scrolls out once it ends.
         """
-        for _ in range(cycles):
-            for freq in range(bottom, top, 50):
-                self.tone(freq, step_seconds)
-            for freq in range(top, bottom, -50):
-                self.tone(freq, step_seconds)
+        self._busy += 1
+        try:
+            for _ in range(cycles):
+                for freq in range(bottom, top, 50):
+                    self.tone(freq, step_seconds)
+                for freq in range(top, bottom, -50):
+                    self.tone(freq, step_seconds)
+        finally:
+            self._busy -= 1
 
     def demo(self):
         """Play every effect in sequence - handy as a wiring smoke test."""
-        print("beep ...")
-        self.beep()
-        print("jingle (waveform) ...")
-        self.melody(["C5", "E5", "G5", "C6"])
-        print("jingle (waterfall) ...")
-        visualization("waterfall")
-        self.melody(["C5", "E5", "G5", "C6"])
-        visualization("waveform")
-        print("siren ...")
-        self.siren()
-        print("demo done")
+        self._busy += 1
+        try:
+            print("beep ...")
+            self.beep()
+            print("jingle (waveform) ...")
+            self.melody(["C5", "E5", "G5", "C6"])
+            print("jingle (waterfall) ...")
+            visualization("waterfall")
+            self.melody(["C5", "E5", "G5", "C6"])
+            visualization("waveform")
+            print("siren ...")
+            self.siren()
+            print("demo done")
+        finally:
+            self._busy -= 1

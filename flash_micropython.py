@@ -10,12 +10,15 @@ Automates the firmware steps of the sound-lab plan:
 3. uploads sound_lab.py, main.py and oled.py with mpremote (main.py plays
    the boot jingle - without it the board stays silent at start-up;
    oled.py is the display driver the OLED waveform/waterfall needs)
-4. runs a short beep as a smoke test, then resets the board so the new
+4. installs the ssd1306 display module with mip if it is missing on the
+   board (oled.py and the OLED visualization import it)
+5. runs a short beep as a smoke test, then resets the board so the new
    scripts take effect immediately
 
 With --scripts-only, steps 1-2 are skipped and the already-running
 MicroPython board is just updated with the latest sound_lab.py,
-main.py and oled.py - use this for day-to-day script changes.
+main.py and oled.py (plus the ssd1306 module if missing) - use this
+for day-to-day script changes.
 
 Every script is syntax-checked before upload: a file that is not valid
 Python (e.g. a shell command pasted into it) aborts the run instead of
@@ -54,6 +57,10 @@ FIRMWARE_PAGE = "https://micropython.org/download/ESP32_GENERIC_C3/"
 SOUND_LAB = Path("sound_lab.py")
 MAIN = Path("main.py")
 OLED = Path("oled.py")
+SSD1306_URL = (
+    "github:micropython/micropython-lib/"
+    "micropython/drivers/display/ssd1306/ssd1306.py"
+)
 
 
 def find_tool(*names, hint):
@@ -191,6 +198,45 @@ def upload_file(mpremote, port, path, attempts=5):
     return False
 
 
+def board_has_ssd1306(mpremote, port):
+    """Return True if the board can import the ssd1306 display module.
+
+    Output is suppressed so a missing module does not spray a traceback
+    over the upload log; the exit code is the answer.
+    """
+    cmd = [*mpremote, "connect", port, "exec", "import ssd1306"]
+    try:
+        result = subprocess.run(
+            cmd,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=30,
+        )
+    except subprocess.TimeoutExpired:
+        return False
+    return result.returncode == 0
+
+
+def install_ssd1306(mpremote, port):
+    """Install the ssd1306 display module on the board with mip.
+
+    Not fatal when it fails: the sound works without the display, the
+    OLED waveform/waterfall just stays off until the module is there.
+    """
+    print("ssd1306 module not found on the board - installing with mip ...")
+    if mpremote_run(mpremote, port, "mip", "install", SSD1306_URL, timeout=180):
+        print("ssd1306 module installed.")
+        return
+    print(
+        "[!] mip install failed - the OLED visualization stays off for now.\n"
+        "    Install it manually once:\n"
+        f"      mpremote connect {port} mip install {SSD1306_URL}\n"
+        "    If mip cannot reach the network, download ssd1306.py from\n"
+        "    micropython-lib and copy it over:\n"
+        f"      mpremote connect {port} cp ssd1306.py :"
+    )
+
+
 def upload_and_test(port):
     mpremote = find_mpremote()
     if not SOUND_LAB.exists():
@@ -231,6 +277,9 @@ def upload_and_test(port):
             "(it applies the panel's column offset)."
         )
 
+    if not board_has_ssd1306(mpremote, port):
+        install_ssd1306(mpremote, port)
+
     for attempt in range(1, 4):
         if mpremote_run(
             mpremote, port, "exec", "import sound_lab; print('sound lab ready')"
@@ -262,7 +311,8 @@ def main():
     parser.add_argument(
         "--scripts-only", action="store_true",
         help="skip downloading/flashing firmware; upload the latest "
-             "sound_lab.py, main.py and oled.py to the running board only",
+             "sound_lab.py, main.py and oled.py to the running board only "
+             "(and install the ssd1306 module with mip if missing)",
     )
     args = parser.parse_args()
 

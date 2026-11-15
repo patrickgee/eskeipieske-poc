@@ -47,8 +47,8 @@ WATERFALL_F_MIN = 50.0    # pitch scale bottom (Hz): 1 px bar
 WATERFALL_F_MAX = 4000.0  # pitch scale top (Hz): full-height bar
 
 # --- global settings, changed with duty() and visualization() ----------------
-_duty = 30                # PWM duty cycle in percent (volume)
-_visualization = "waveform"  # "waveform", "waterfall" or "none"
+_duty = 80                # PWM duty cycle in percent (volume)
+_visualization = "waterfall"  # "waveform", "waterfall" or "none"
 _speaker = None           # the most recent Speaker (owns display and timer)
 
 
@@ -502,3 +502,5 @@ class Speaker:
             print("demo done")
         finally:
             self._busy -= 1
+
+

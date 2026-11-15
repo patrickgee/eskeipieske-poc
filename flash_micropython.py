@@ -16,6 +16,10 @@ With --scripts-only, steps 1-2 are skipped and the already-running
 MicroPython board is just updated with the latest sound_lab.py and
 main.py - use this for day-to-day script changes.
 
+Every script is syntax-checked before upload: a file that is not valid
+Python (e.g. a shell command pasted into it) aborts the run instead of
+being copied to the board.
+
 Usage:
   python3 flash_micropython.py                  # full flash + upload
   python3 flash_micropython.py --scripts-only   # update the scripts only
@@ -144,6 +148,26 @@ def flash(port, firmware):
         )
 
 
+def check_syntax(path):
+    """Refuse to upload files that are not valid Python.
+
+    Guards against a shell command being pasted into a script by
+    mistake - that file would otherwise reach the board and break the
+    import there. compile() only parses, so `import machine` etc. is
+    fine at this stage.
+    """
+    try:
+        compile(path.read_text(), str(path), "exec")
+    except SyntaxError as exc:
+        bad = (exc.text or "").strip()
+        sys.exit(
+            f"ERROR: {path} is not valid Python - nothing was uploaded.\n"
+            f"  line {exc.lineno}: {bad}\n"
+            "A shell command was probably pasted into the file. Restore it with:\n"
+            f"  git restore {path}"
+        )
+
+
 def mpremote_run(mpremote, port, *args, timeout=60):
     cmd = [*mpremote, "connect", port, *args]
     print("$", " ".join(cmd))
@@ -169,6 +193,10 @@ def upload_and_test(port):
     mpremote = find_mpremote()
     if not SOUND_LAB.exists():
         sys.exit(f"{SOUND_LAB} not found in this directory.")
+
+    check_syntax(SOUND_LAB)
+    if MAIN.exists():
+        check_syntax(MAIN)
 
     if Path(port).exists() and not os.access(port, os.R_OK | os.W_OK):
         print(f"[!] {port} is not writable by this user - if mpremote cannot")

@@ -9,7 +9,17 @@ Automates the firmware steps of the sound-lab plan:
    its partitions - the original firmware is backed up in flash_dump.bin)
 3. uploads sound_lab.py and main.py with mpremote (main.py plays the
    boot jingle; without it the board stays silent at start-up)
-4. runs a short beep as a smoke test
+4. runs a short beep as a smoke test, then resets the board so the new
+   scripts take effect immediately
+
+With --scripts-only, steps 1-2 are skipped and the already-running
+MicroPython board is just updated with the latest sound_lab.py and
+main.py - use this for day-to-day script changes.
+
+Usage:
+  python3 flash_micropython.py                  # full flash + upload
+  python3 flash_micropython.py --scripts-only   # update the scripts only
+  python3 flash_micropython.py /dev/ttyUSB0     # use another port
 
 Requirements:
   pipx install esptool     (or: sudo apt install esptool)
@@ -23,6 +33,7 @@ Restore the original firmware anytime with:
   esptool --port /dev/ttyACM0 write_flash 0 flash_dump.bin
 """
 
+import argparse
 import glob
 import os
 import re
@@ -191,9 +202,34 @@ def upload_and_test(port):
     print("\nSmoke test - you should hear a beep ...")
     mpremote_run(mpremote, port, "exec", "import sound_lab; sound_lab.Speaker().beep()")
 
+    print("\nResetting the board so the new scripts take effect ...")
+    # The board drops the serial connection mid-command when it resets,
+    # so the exit code is ignored on purpose.
+    mpremote_run(mpremote, port, "exec", "import machine; machine.reset()", timeout=15)
+    print("Board is rebooting - main.py plays the boot jingle on start-up.")
+
 
 def main():
-    port = detect_port(sys.argv[1] if len(sys.argv) > 1 else DEFAULT_PORT)
+    parser = argparse.ArgumentParser(
+        description="Flash MicroPython on the ESP32-C3 egg and upload the sound lab."
+    )
+    parser.add_argument(
+        "port", nargs="?", default=DEFAULT_PORT,
+        help=f"serial port of the board (default: {DEFAULT_PORT})",
+    )
+    parser.add_argument(
+        "--scripts-only", action="store_true",
+        help="skip downloading/flashing firmware; upload the latest "
+             "sound_lab.py and main.py to the running board only",
+    )
+    args = parser.parse_args()
+
+    port = detect_port(args.port)
+    if args.scripts_only:
+        upload_and_test(port)
+        print(f"\nScripts updated. Interactive REPL:  mpremote connect {port}")
+        return
+
     firmware = download_firmware()
     flash(port, firmware)
     print("\nBoard reset - waiting for MicroPython to boot ...")

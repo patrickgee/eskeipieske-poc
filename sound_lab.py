@@ -7,10 +7,14 @@ REPL to try every effect.
 The ESP32-C3 has no DAC, so tones are generated with PWM on SPEAKER_PIN
 (driving a passive buzzer, or a speaker through a transistor).
 
-While a tone plays, its waveform is animated on the on-board 0.42"
-72x40 SSD1306 OLED (SDA GPIO5, SCL GPIO6 - see NOTES.md). The display
-is optional: if the driver or panel is missing the sound still plays
-and only a hint is printed.
+While a tone plays, the on-board 0.42" 72x40 SSD1306 OLED (SDA GPIO5,
+SCL GPIO6 - see NOTES.md) shows either the tone's waveform or a
+waterfall: a history of the last tones as bars on a time axis that
+scrolls right to left, bar height = pitch, silence/gaps left blank.
+Pick with visualization("waveform" | "waterfall" | "none"); the volume
+is the global PWM duty cycle, set with duty(percent). The display is
+optional: if the driver or panel is missing the sound still plays and
+only a hint is printed.
 """
 
 import math
@@ -29,6 +33,56 @@ DISPLAY_ADDR = 0x3C  # usual SSD1306 I2C address (0x3D on some boards)
 DISPLAY_WIDTH = 72
 DISPLAY_HEIGHT = 40
 WAVEFORM_FPS = 20    # target frames per second while a tone plays
+
+# --- waterfall visualization -------------------------------------------------
+WATERFALL_PPS = 24        # scroll speed: pixels per second (72 px = 3 s)
+WATERFALL_F_MIN = 50.0    # pitch scale bottom (Hz): 1 px bar
+WATERFALL_F_MAX = 4000.0  # pitch scale top (Hz): full-height bar
+
+# --- global settings, changed with duty() and visualization() ----------------
+_duty = 30                # PWM duty cycle in percent (volume)
+_visualization = "waveform"  # "waveform", "waterfall" or "none"
+
+
+def duty(percent=None):
+    """Set the global PWM duty cycle in percent (volume); returns it.
+
+    Called without an argument it only returns the current value. Every
+    tone() that does not pass its own duty=... plays at this setting.
+    Above 50 % a coil speaker without a series resistor can brown out
+    the board (see NOTES.md).
+    """
+    global _duty
+    if percent is not None:
+        if percent < 0 or percent > 100:
+            raise ValueError("duty must be 0..100 percent")
+        _duty = int(percent)
+        if _duty > 50:
+            print(
+                f"[sound_lab] duty {_duty}% - a coil speaker without a series "
+                "resistor can brown out the board at high duty (see NOTES.md)"
+            )
+    return _duty
+
+
+def visualization(mode=None):
+    """Set what the OLED shows while a tone plays; returns the setting.
+
+    "waveform"  the playing tone's wave (default)
+    "waterfall" history of the last tones: bars on a time axis that
+                scrolls right to left, height = pitch, silence/gaps blank
+    "none"      nothing
+
+    Called without an argument it only returns the current value.
+    """
+    global _visualization
+    if mode is not None:
+        mode = str(mode).lower()
+        if mode not in ("waveform", "waterfall", "none"):
+            raise ValueError('visualization must be "waveform", "waterfall" or "none"')
+        _visualization = mode
+    return _visualization
+
 
 # Semitone offsets within an octave, used to compute note frequencies
 _SEMITONES = {"C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11}
@@ -55,30 +109,23 @@ def note_freq(name):
 
 
 class Speaker:
-    """Play tones on a passive buzzer via PWM, with an OLED waveform."""
+    """Play tones on a passive buzzer via PWM, with an OLED visualization."""
 
     def __init__(self, pin=SPEAKER_PIN):
         self.pwm = PWM(Pin(pin))
         self.pwm.duty_u16(0)  # silence: 0 % duty cycle
+        self._history = []    # finished tones and gaps for the waterfall
         self.display = self._init_display()
 
     @staticmethod
     def _init_display():
-        """Return an SSD1306 display object, or None if there is none.
+        """Return a display object for the 0.42" panel, or None if there is none.
 
-        A missing or miswired display must never stop the sound, so
-        every failure only prints a hint.
+        Prefers the repo's oled.py driver (it applies the 28-pixel column
+        offset this panel needs); falls back to plain ssd1306, and gives
+        up with a hint if no driver is available. A missing or miswired
+        display must never stop the sound.
         """
-        try:
-            import ssd1306
-        except ImportError:
-            print("[sound_lab] ssd1306 driver not on the board - no waveform display")
-            print(
-                "           install it with: mpremote connect /dev/ttyACM0 "
-                "mip install github:micropython/micropython-lib/"
-                "micropython/drivers/display/ssd1306/ssd1306.py"
-            )
-            return None
         try:
             i2c = I2C(
                 DISPLAY_I2C_ID,
@@ -87,19 +134,66 @@ class Speaker:
                 freq=400000,
             )
             found = i2c.scan()
-            if DISPLAY_ADDR not in found:
+        except OSError as exc:
+            print(f"[sound_lab] OLED init failed ({exc}) - continuing without display")
+            return None
+        if DISPLAY_ADDR not in found:
+            print(
+                f"[sound_lab] no OLED at 0x{DISPLAY_ADDR:02x} on SDA "
+                f"{DISPLAY_SDA}/SCL {DISPLAY_SCL} (scan found {found}) "
+                "- check DISPLAY_SDA/DISPLAY_SCL"
+            )
+            return None
+        try:
+            try:
+                import oled  # repo driver: applies the panel's column offset
+                return oled.OLED(i2c, addr=DISPLAY_ADDR)
+            except ImportError:
+                pass
+            try:
+                import ssd1306
+            except ImportError:
+                print("[sound_lab] no display driver on the board - no waveform/waterfall")
                 print(
-                    f"[sound_lab] no OLED at 0x{DISPLAY_ADDR:02x} on SDA "
-                    f"{DISPLAY_SDA}/SCL {DISPLAY_SCL} (scan found {found}) "
-                    "- check DISPLAY_SDA/DISPLAY_SCL"
+                    "           install the ssd1306 module once, e.g.: mpremote "
+                    "connect /dev/ttyACM0 mip install github:micropython/"
+                    "micropython-lib/micropython/drivers/display/ssd1306/ssd1306.py"
+                    " (needs WiFi on the board), or copy ssd1306.py over with mpremote cp"
                 )
                 return None
+            print(
+                "[sound_lab] oled.py not on the board - using plain ssd1306; "
+                "the 0.42 inch panel needs oled.py's column offset, so the "
+                "image may be shifted"
+            )
             return ssd1306.SSD1306_I2C(
                 DISPLAY_WIDTH, DISPLAY_HEIGHT, i2c, addr=DISPLAY_ADDR
             )
         except OSError as exc:
             print(f"[sound_lab] OLED init failed ({exc}) - continuing without display")
             return None
+
+    def _record(self, freq, seconds):
+        """Add a finished tone (freq 0 = silence) to the waterfall history."""
+        if self.display is None:
+            return
+        self._history.append((freq, seconds))
+        # Keep a little more than one screen of history; anything older
+        # is off-screen anyway and is skipped while drawing.
+        max_seconds = 1.5 * DISPLAY_WIDTH / WATERFALL_PPS
+        total = 0.0
+        for i in range(len(self._history) - 1, -1, -1):
+            total += self._history[i][1]
+            if total > max_seconds:
+                cut = min(i + 1, len(self._history) - 1)  # never drop the newest
+                del self._history[:cut]
+                break
+
+    def _gap(self, seconds):
+        """Stay silent for `seconds`, recorded as a gap in the history."""
+        self.pwm.duty_u16(0)
+        time.sleep(seconds)
+        self._record(0, seconds)
 
     def _show_waveform(self, freq, seconds):
         """Animate the tone's waveform on the OLED for `seconds`.
@@ -136,19 +230,86 @@ class Speaker:
             if rest > 0:
                 time.sleep_ms(rest)
 
-    def tone(self, freq, seconds=0.2, duty=30):
+    def _show_waterfall(self, freq, seconds):
+        """Animate the tone as a bar on a scrolling time axis.
+
+        The x axis is time and scrolls right to left: finished tones
+        and gaps slide left while the current tone grows as a bar at
+        the right edge. Bar height is the pitch (log scale), since all
+        tones are equally loud by default; gaps have height 0 and are
+        left blank. Without a display this is just a sleep, so the tone
+        duration is always accurate.
+        """
+        disp = self.display
+        if disp is None or seconds < 1 / WAVEFORM_FPS:
+            time.sleep(seconds)
+            return
+        pps = WATERFALL_PPS
+        baseline = DISPLAY_HEIGHT - 11  # bottom pixel of the bar area
+        max_h = baseline + 1            # a bar can reach the top of the area
+        log_span = math.log(WATERFALL_F_MAX / WATERFALL_F_MIN)
+        frames = max(1, int(seconds * WAVEFORM_FPS))
+        frame_s = seconds / frames
+        label = f"{freq}Hz"
+        for frame in range(frames):
+            t0 = time.ticks_ms()
+            elapsed = (frame + 1) * frame_s
+            entries = self._history + [(freq, elapsed)]
+            total = 0.0
+            for _, d in entries:
+                total += d
+            disp.fill(0)
+            t_start = 0.0
+            for f, d in entries:
+                t_end = t_start + d
+                x_right = DISPLAY_WIDTH - 1 - (total - t_end) * pps
+                x_left = DISPLAY_WIDTH - 1 - (total - t_start) * pps
+                if f > 0:
+                    frac = math.log(f / WATERFALL_F_MIN) / log_span
+                    if frac < 0.0:
+                        frac = 0.0
+                    elif frac > 1.0:
+                        frac = 1.0
+                    h = 1 + int(frac * (max_h - 1))
+                    x0 = int(x_left)
+                    x1 = int(x_right)
+                    if x0 < 0:
+                        x0 = 0
+                    if x1 > DISPLAY_WIDTH - 1:
+                        x1 = DISPLAY_WIDTH - 1
+                    if x1 >= x0:
+                        disp.fill_rect(x0, baseline - h + 1, x1 - x0 + 1, h, 1)
+                t_start = t_end
+            disp.text(label, 0, DISPLAY_HEIGHT - 10, 1)
+            disp.show()
+            rest = int(frame_s * 1000) - time.ticks_diff(time.ticks_ms(), t0)
+            if rest > 0:
+                time.sleep_ms(rest)
+
+    def tone(self, freq, seconds=0.2, duty=None):
         """Play one continuous tone (freq in Hz) for `seconds`.
 
-        The waveform is animated on the OLED while the tone plays.
+        The OLED shows whatever visualization() is set to while the
+        tone plays. duty=... overrides the global duty cycle (duty())
+        for this one tone; silence (freq 0) still lasts the full
+        duration and shows as a gap in the waterfall.
         """
         if freq <= 0:
             self.pwm.duty_u16(0)
-            time.sleep(seconds)  # silence still lasts the full duration
+            time.sleep(seconds)
+            self._record(0, seconds)
             return
+        percent = _duty if duty is None else duty
         self.pwm.freq(int(freq))
-        self.pwm.duty_u16(duty * 655)  # duty in %, scaled to 16 bit
-        self._show_waveform(int(freq), seconds)
+        self.pwm.duty_u16(percent * 655)  # duty in %, scaled to 16 bit
+        if _visualization == "waveform":
+            self._show_waveform(int(freq), seconds)
+        elif _visualization == "waterfall":
+            self._show_waterfall(int(freq), seconds)
+        else:
+            time.sleep(seconds)
         self.pwm.duty_u16(0)
+        self._record(int(freq), seconds)
 
     def beep(self, seconds=0.2):
         """A single short beep."""
@@ -165,9 +326,9 @@ class Speaker:
           "gap"          silence for `note_seconds`
           ("gap", 0.3)   silence for 0.3 seconds
 
-        A short `gap` pause is inserted after every sounded note.
-        Unparseable names are announced and skipped instead of silently
-        becoming silence.
+        A short `gap` pause is inserted after every sounded note; gaps
+        show up as blank columns in the waterfall. Unparseable names
+        are announced and skipped instead of silently becoming silence.
         """
         for item in notes:
             if isinstance(item, (tuple, list)) and len(item) == 2:
@@ -177,8 +338,7 @@ class Speaker:
             if seconds is None:
                 seconds = note_seconds
             if isinstance(name, str) and name.lower() == "gap":
-                self.pwm.duty_u16(0)
-                time.sleep(seconds)
+                self._gap(seconds)
                 continue
             if isinstance(name, (int, float)):
                 freq = name
@@ -189,13 +349,14 @@ class Speaker:
                     print(f"melody: skipping unknown note {name!r}")
                     continue
             self.tone(freq, seconds)
-            time.sleep(gap)
+            self._gap(gap)
 
     def siren(self, cycles=3, bottom=400, top=1200, step_seconds=0.02):
         """Sweep up and down like a police siren.
 
-        The steps are shorter than one display frame, so the sweep is
-        not shown on the OLED (it would slow the sound down).
+        The steps are shorter than one display frame, so nothing is
+        animated while the sweep runs - the sweep does show up in the
+        waterfall history afterwards.
         """
         for _ in range(cycles):
             for freq in range(bottom, top, 50):
@@ -207,8 +368,12 @@ class Speaker:
         """Play every effect in sequence - handy as a wiring smoke test."""
         print("beep ...")
         self.beep()
-        print("jingle ...")
+        print("jingle (waveform) ...")
         self.melody(["C5", "E5", "G5", "C6"])
+        print("jingle (waterfall) ...")
+        visualization("waterfall")
+        self.melody(["C5", "E5", "G5", "C6"])
+        visualization("waveform")
         print("siren ...")
         self.siren()
         print("demo done")

@@ -7,14 +7,15 @@ Automates the firmware steps of the sound-lab plan:
    micropython.org (cached in this directory; delete the file to re-download)
 2. flashes it with esptool (--erase-all wipes the old Arduino sketch and
    its partitions - the original firmware is backed up in flash_dump.bin)
-3. uploads sound_lab.py and main.py with mpremote (main.py plays the
-   boot jingle; without it the board stays silent at start-up)
+3. uploads sound_lab.py, main.py and oled.py with mpremote (main.py plays
+   the boot jingle - without it the board stays silent at start-up;
+   oled.py is the display driver the OLED waveform/waterfall needs)
 4. runs a short beep as a smoke test, then resets the board so the new
    scripts take effect immediately
 
 With --scripts-only, steps 1-2 are skipped and the already-running
-MicroPython board is just updated with the latest sound_lab.py and
-main.py - use this for day-to-day script changes.
+MicroPython board is just updated with the latest sound_lab.py,
+main.py and oled.py - use this for day-to-day script changes.
 
 Every script is syntax-checked before upload: a file that is not valid
 Python (e.g. a shell command pasted into it) aborts the run instead of
@@ -52,6 +53,7 @@ DEFAULT_PORT = "/dev/ttyACM0"
 FIRMWARE_PAGE = "https://micropython.org/download/ESP32_GENERIC_C3/"
 SOUND_LAB = Path("sound_lab.py")
 MAIN = Path("main.py")
+OLED = Path("oled.py")
 
 
 def find_tool(*names, hint):
@@ -197,6 +199,8 @@ def upload_and_test(port):
     check_syntax(SOUND_LAB)
     if MAIN.exists():
         check_syntax(MAIN)
+    if OLED.exists():
+        check_syntax(OLED)
 
     if Path(port).exists() and not os.access(port, os.R_OK | os.W_OK):
         print(f"[!] {port} is not writable by this user - if mpremote cannot")
@@ -216,6 +220,16 @@ def upload_and_test(port):
         print("main.py uploaded - it plays the boot jingle on the next reset.")
     else:
         print(f"[!] {MAIN} not found - the board will stay silent at boot.")
+
+    if OLED.exists():
+        if not upload_file(mpremote, port, OLED):
+            sys.exit("Could not upload oled.py.")
+        print("oled.py uploaded - display driver for the OLED waveform/waterfall.")
+    else:
+        print(
+            f"[!] {OLED} not found - the OLED visualization needs it "
+            "(it applies the panel's column offset)."
+        )
 
     for attempt in range(1, 4):
         if mpremote_run(
@@ -248,7 +262,7 @@ def main():
     parser.add_argument(
         "--scripts-only", action="store_true",
         help="skip downloading/flashing firmware; upload the latest "
-             "sound_lab.py and main.py to the running board only",
+             "sound_lab.py, main.py and oled.py to the running board only",
     )
     args = parser.parse_args()
 

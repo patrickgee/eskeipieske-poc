@@ -23,7 +23,8 @@ a Scotch yoke for synchronized mechanical motion.
 | `servo.py`            | SG90 servo choreography synced with the speaker             |
 | `oled.py`             | 72x40 SSD1306 driver (applies the panel's column offset)    |
 | `ssd1306.py`          | Generic SSD1306 driver (fallback)                           |
-| `wokwi-export/`       | Wokwi simulation project (same code + `diagram.json`)       |
+| `diagram.json`        | Wokwi simulation wiring (OLED, buzzer, servo)               |
+| `wokwi.toml`          | Wokwi project configuration                                 |
 | `flash_micropython.py`| Flashes MicroPython and uploads the sound lab               |
 | `identify_firmware.py`| Dumps and identifies whatever firmware is on the flash      |
 | `probe_esp32.py`      | Serial REPL/file probing tool                               |
@@ -45,8 +46,8 @@ a Scotch yoke for synchronized mechanical motion.
 
 ## Wokwi simulation
 
-The `wokwi-export/` directory contains the same firmware files plus
-`diagram.json`, so the project can be simulated in a browser at
+The repository root contains `diagram.json` and `wokwi.toml` alongside the
+firmware files, so the project can be simulated in a browser at
 [wokwi.com](https://wokwi.com) without any hardware.
 
 ## Safety notes

@@ -215,7 +215,10 @@ class Speaker:
         if self.display is None or _visualization == "none":
             return
         if self._timer is None:
-            self._timer = Timer(-1)
+            try:
+                self._timer = Timer(-1)
+            except ValueError:
+                self._timer = Timer(0)   # Fallback for older firmware (Wokwi)
             self._timer.init(
                 period=IDLE_FRAME_MS, mode=Timer.PERIODIC, callback=self._idle_tick
             )

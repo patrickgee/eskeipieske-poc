@@ -26,7 +26,7 @@ missing the sound still plays and only a hint is printed.
 
 import math
 import time
-from machine import I2C, SoftI2C, Pin, PWM, Timer
+from machine import I2C, Pin, PWM, Timer
 
 SPEAKER_PIN = 4  # GPIO driving the buzzer/speaker - change to match the wiring
 

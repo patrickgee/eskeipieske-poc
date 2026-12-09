@@ -9,6 +9,7 @@ Change BOOT_SOUND to pick the start-up sound, or delete this file from
 the board to boot silently:
   mpremote connect /dev/ttyACM0 fs rm :main.py
 """
+
 import sound_lab
 
 BOOT_SOUND = "jingle"  # "jingle", "beep", "siren" or None for silence

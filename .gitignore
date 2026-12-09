@@ -1,1 +1,14 @@
-.aider*
+# Flash dumps: 4 MB binaries, may contain secrets - never commit (see NOTES.md)
+flash_dump.bin
+
+# Python
+__pycache__/
+*.pyc
+
+# Local archives / scratch files
+*.zip
+
+# Editor / OS
+.vscode/
+.idea/
+.DS_Store

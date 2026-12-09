@@ -1,5 +1,6 @@
-# Flash dumps: 4 MB binaries, may contain secrets - never commit (see NOTES.md)
-flash_dump.bin
+# Helper scripts and local artifacts: flashing/probing tools, flash dumps.
+# Intentionally not committed - see README.md ("Helper scripts").
+tools/
 
 # Python
 __pycache__/

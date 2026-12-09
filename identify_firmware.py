@@ -26,7 +26,10 @@ import sys
 from pathlib import Path
 
 DEFAULT_PORT = "/dev/ttyACM0"
-DUMP_FILE = Path("flash_dump.bin")
+# The dump lives next to this script (in tools/), no matter where it is
+# run from - run the script from the project root so relative paths in
+# the other tools keep working.
+DUMP_FILE = Path(__file__).resolve().parent / "flash_dump.bin"
 
 APP_DESC_MAGIC = struct.pack("<I", 0xABCD5432)  # esp_app_desc_t.magic_word
 PARTITION_TABLE_OFFSET = 0x8000

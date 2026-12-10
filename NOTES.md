@@ -30,6 +30,13 @@ driving high). `oled.py` recovers the bus when a held key corrupts a
 transaction. Keypad columns sit on GPIO 8/9 (strapping pins) — works,
 since the open-drain lines are released at boot.
 
+## Display ownership
+
+The OLED is used only by the keypad game (`keypad_game.py`): code entry,
+feedback, hints and the win screen. `sound_lab.py` no longer contains any
+display code — the earlier waveform/waterfall visualizations were removed,
+so sound never draws on the screen.
+
 ## Firmware as found
 
 - A compiled Arduino C++ sketch — not Python. No REPL, prints nothing,
@@ -131,6 +138,6 @@ Used (non-erased) regions — everything else is erased 0xFF:
 - `tools/flash_micropython.py` flashes MicroPython (ESP32_GENERIC_C3) and
   uploads the sound lab. The original firmware is backed up (above).
 - `sound_lab.py` provides `tone`, `beep`, `siren`, `melody` and `playlist`.
-- `oled.py` (0.42" SSD1306) drives the display, including the waterfall
-  visualization; it needs the `ssd1306` module, which we can install with
-  mpremote once MicroPython is on the board.
+- `oled.py` (0.42" SSD1306) drives the display for the keypad game; it
+  needs the `ssd1306` module, which we can install with mpremote once
+  MicroPython is on the board.

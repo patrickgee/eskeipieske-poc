@@ -11,8 +11,9 @@ Changes from keypad/main.py:
 - Win: guessing the code plays victory_fanfare and then runs the
   servo's most_dramatic_sweep() - the Scotch-yoke door struggles open
   from -10 to 190 degrees with its own synced soundtrack.
-- The sound lab's own display output is switched off
-  (sound_lab.visualization("none")) so the game owns the OLED.
+- The OLED belongs to this game alone: sound_lab does not touch the
+  display at all (its visualization code was removed), so the game's
+  input and feedback screens are never overwritten.
 
 Wiring (4x4 matrix keypad):
   rows GPIO 3, 4, 5, 6   (input, pull-up)
@@ -74,9 +75,6 @@ except Exception as e:
     has_oled = False
 
 spk = sound_lab.Speaker()
-# The game owns the display: stop the sound lab's waterfall/waveform timer
-# so it can never draw over the game's screens. Tones still play normally.
-sound_lab.visualization("none")
 
 # --- Global state ------------------------------------------------------------
 mode = 1

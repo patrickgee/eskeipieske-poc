@@ -8,7 +8,8 @@ a Scotch yoke for synchronized mechanical motion.
 ## Hardware
 
 - Board: 01Space ESP32-C3 (single-core RISC-V, WiFi + BLE, 4 MB flash)
-- Display: 0.42" 72x40 SSD1306 on I2C (SDA GPIO5, SCL GPIO6)
+- Display: 0.42" 72x40 SSD1306 on I2C (SDA GPIO5, SCL GPIO6) — used only by
+  the keypad game (input and feedback screens)
 - Speaker/buzzer: passive buzzer on GPIO1 (the ESP32-C3 has no DAC, so all
   sound is a PWM square wave from the LEDC peripheral)
 - Servo: SG90 microservo on GPIO0 (50 Hz PWM)
@@ -22,7 +23,7 @@ a Scotch yoke for synchronized mechanical motion.
 | Path            | Purpose                                                    |
 |-----------------|------------------------------------------------------------|
 | `main.py`       | Boot script: plays the start-up sound on the board          |
-| `sound_lab.py`  | Sound library: tones, melodies, playlists, OLED visuals     |
+| `sound_lab.py`  | Sound library: tones, melodies, playlists (no display code) |
 | `melodies.py`   | Melody library (mechanical effects, jingles, sonar, ...)    |
 | `servo.py`      | SG90 servo choreography synced with the speaker             |
 | `keypad_game.py`| Keypad code-breaking game with sounds and servo win sequence|
@@ -39,6 +40,10 @@ guess the secret 3-digit code on a 4x4 matrix keypad; feedback tells how
 many digits are right and how many are in the right place. Two difficulty
 modes, hints (key `C`) and a hidden admin mode (enter `198`, then `92#`)
 are kept from the original.
+
+The OLED is reserved for the game: it shows the code entry screen, the
+feedback after each guess, hints and the win screen. The sound library
+does not touch the display.
 
 Every event sounds through `sound_lab`/`melodies`: key clicks, an error
 buzz on a wrong code, a chime on hints, a game-over melody when the

@@ -14,6 +14,22 @@ to `/dev/ttyACM0`, before we started changing anything.
 - USB: built-in USB-Serial-JTAG, shows up as `/dev/ttyACM0`; esptool can
   reset it into download mode on its own (no BOOT button presses needed)
 
+## Current pin map
+
+| GPIO | Use                                        |
+|------|--------------------------------------------|
+| 0    | Servo PWM (SG90, 50 Hz)                    |
+| 1    | Buzzer/speaker (PWM square wave)           |
+| 3–6  | Keypad rows (input, pull-up)               |
+| 7–10 | Keypad columns (open-drain)                |
+| 5/6  | *shared* with the OLED I2C bus (SDA/SCL)   |
+
+Rows 5/6 sharing the I2C bus is safe because the keypad rows are inputs
+with pull-ups and the columns are open-drain (they release instead of
+driving high). `oled.py` recovers the bus when a held key corrupts a
+transaction. Keypad columns sit on GPIO 8/9 (strapping pins) — works,
+since the open-drain lines are released at boot.
+
 ## Firmware as found
 
 - A compiled Arduino C++ sketch — not Python. No REPL, prints nothing,
@@ -63,20 +79,20 @@ Used (non-erased) regions — everything else is erased 0xFF:
 
 ## Backup
 
-- `flash_dump.bin` is a complete 4 MB image of the original firmware.
+- `tools/flash_dump.bin` is a complete 4 MB image of the original firmware.
 - Restore the egg to exactly this state with:
-  `esptool --port /dev/ttyACM0 write_flash 0 flash_dump.bin`
+  `esptool --port /dev/ttyACM0 write_flash 0 tools/flash_dump.bin`
 
 ## Tooling in this repo
 
-- `probe_esp32.py` — talks to the *running* firmware over serial (REPL
-  detection, file listing). Useless while an Arduino sketch runs; useful
-  again once MicroPython is on the board.
-- `identify_firmware.py` — reads and analyzes the flash via esptool (ROM
-  bootloader, always works). Caches the dump in `flash_dump.bin`;
+- `tools/probe_esp32.py` — talks to the *running* firmware over serial
+  (REPL detection, file listing). Useless while an Arduino sketch runs;
+  useful again once MicroPython is on the board.
+- `tools/identify_firmware.py` — reads and analyzes the flash via esptool
+  (ROM bootloader, always works). Caches the dump in `tools/flash_dump.bin`;
   `--refresh` re-reads it. Keep the dump out of git (4 MB binary, may
   contain secrets once we flag them).
-- `flash_micropython.py` — downloads the latest ESP32_GENERIC_C3
+- `tools/flash_micropython.py` — downloads the latest ESP32_GENERIC_C3
   MicroPython image, flashes it (`--erase-all`), uploads `sound_lab.py`
   with mpremote and runs a beep smoke test.
 
@@ -93,28 +109,28 @@ Used (non-erased) regions — everything else is erased 0xFF:
   attached — the pin is silent until PWM starts).
 - **Board dies when the speaker plays at full duty.** Brownout from
   driving a coil speaker without a series resistor. Unplug the speaker,
-  power-cycle, lower `DUTY` in `sound_lab.py` (e.g. `0x4000`), re-upload
-  with `mpremote connect /dev/ttyACM0 cp sound_lab.py :`, reconnect the
-  speaker.
+  power-cycle, lower the duty in `sound_lab.py` (e.g. `duty(40)`),
+  re-upload with `mpremote connect /dev/ttyACM0 cp sound_lab.py :`,
+  reconnect the speaker.
 - **Sanity check without the REPL:** `mpremote exec "print('alive')"`.
 - **Worst case:** restore the original firmware with
-  `esptool --port /dev/ttyACM0 write_flash 0 flash_dump.bin`.
+  `esptool --port /dev/ttyACM0 write_flash 0 tools/flash_dump.bin`.
 
-## Next: sound experiments
+## Sound experiments
 
 - Goal: a tiny speaker on one GPIO pin, and we find out what sounds the
   simplest possible setup can make.
 - The ESP32-C3 has **no DAC** — every sound is a PWM square wave from the
   LEDC peripheral. Perfect for beeps, sirens and melodies; not for playing
   recorded audio.
-- Wiring: speaker between **GPIO4** and **GND**. No series resistor is
-  available. `sound_lab.py` defaults to the maximum duty (50 %) for
-  volume — the first tests at 12.5 % were too quiet. If the board resets
-  or the pin gets hot, lower `DUTY` (e.g. `0x4000`); a coil speaker at
-  full duty without a resistor is on the edge.
-- `flash_micropython.py` flashes MicroPython (ESP32_GENERIC_C3) and
+- Wiring: speaker between **GPIO1** and **GND**. No series resistor is
+  available. `sound_lab.py` defaults to 80 % duty for volume — the first
+  tests at 12.5 % were too quiet. If the board resets or the pin gets hot,
+  lower the duty (e.g. `sound_lab.duty(40)`); a coil speaker at full duty
+  without a resistor is on the edge.
+- `tools/flash_micropython.py` flashes MicroPython (ESP32_GENERIC_C3) and
   uploads the sound lab. The original firmware is backed up (above).
-- `sound_lab.py` provides `tone`, `beep`, `sweep`, `siren` and `melody`.
-- `oled.py` (0.42" SSD1306) is ready for display experiments later; it
-  needs the `ssd1306` module, which we can install with mpremote once
-  MicroPython is on the board.
+- `sound_lab.py` provides `tone`, `beep`, `siren`, `melody` and `playlist`.
+- `oled.py` (0.42" SSD1306) drives the display, including the waterfall
+  visualization; it needs the `ssd1306` module, which we can install with
+  mpremote once MicroPython is on the board.

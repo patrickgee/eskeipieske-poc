@@ -9,12 +9,13 @@ a Scotch yoke for synchronized mechanical motion.
 
 - Board: 01Space ESP32-C3 (single-core RISC-V, WiFi + BLE, 4 MB flash)
 - Display: 0.42" 72x40 SSD1306 on I2C (SDA GPIO5, SCL GPIO6)
-- Speaker/buzzer: passive buzzer on GPIO4 (the ESP32-C3 has no DAC, so all
+- Speaker/buzzer: passive buzzer on GPIO1 (the ESP32-C3 has no DAC, so all
   sound is a PWM square wave from the LEDC peripheral)
-- Servo: SG90 microservo on GPIO3 (50 Hz PWM)
-- Keypad: 4x4 matrix on rows GPIO 7/8/9/10 and columns GPIO 0/1/2/20
-  (remapped from the original keypad project — GPIO 3/4/5/6 are taken by
-  servo, buzzer and OLED)
+- Servo: SG90 microservo on GPIO0 (50 Hz PWM)
+- Keypad: 4x4 matrix on rows GPIO 3/4/5/6 and columns GPIO 7/8/9/10
+  (open-drain columns — rows 5/6 share the OLED's I2C bus, as in the
+  original keypad project; `oled.py` recovers the bus when a held key
+  corrupts a transaction)
 
 ## Repository layout
 
@@ -25,9 +26,9 @@ a Scotch yoke for synchronized mechanical motion.
 | `melodies.py`   | Melody library (mechanical effects, jingles, sonar, ...)    |
 | `servo.py`      | SG90 servo choreography synced with the speaker             |
 | `keypad_game.py`| Keypad code-breaking game with sounds and servo win sequence|
-| `oled.py`       | 72x40 SSD1306 driver (applies the panel's column offset)    |
+| `oled.py`       | 72x40 SSD1306 driver (column offset + I2C bus recovery)     |
 | `ssd1306.py`    | Generic SSD1306 driver (fallback)                           |
-| `diagram.json`  | Wokwi simulation wiring (OLED, buzzer, servo)               |
+| `diagram.json`  | Wokwi simulation wiring (OLED, buzzer, servo, keypad)       |
 | `wokwi.toml`    | Wokwi project configuration                                 |
 | `NOTES.md`      | Hardware/firmware investigation notes and troubleshooting   |
 
@@ -85,8 +86,7 @@ Run them from the project root, e.g. `python tools/flash_micropython.py`.
 
 The repository root contains `diagram.json` and `wokwi.toml` alongside the
 firmware files, so the project can be simulated in a browser at
-[wokwi.com](https://wokwi.com) without any hardware. (The keypad is not in
-the simulation diagram yet.)
+[wokwi.com](https://wokwi.com) without any hardware.
 
 ## Safety notes
 

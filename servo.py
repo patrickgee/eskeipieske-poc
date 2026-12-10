@@ -1,7 +1,7 @@
 """Servo choreography library for the ESP32-C3 0.42" OLED board.
 
-Drives an SG90 microservo on GPIO 3 (Scotch yoke mechanism) alongside
-sound_lab.Speaker() on GPIO 4. Because the ESP32-C3 shares LEDC PWM
+Drives an SG90 microservo on GPIO 0 (Scotch yoke mechanism) alongside
+sound_lab.Speaker() on GPIO 1. Because the ESP32-C3 shares LEDC PWM
 timers across channels, servo PWM is briefly deinitialized during each
 speaker phrase so audio frequency changes never corrupt the 50 Hz servo
 pulse width.
@@ -15,7 +15,7 @@ import gc
 import time
 from machine import Pin, PWM
 
-SERVO_PIN = 3
+SERVO_PIN = 0
 
 ANGLE_MIN = -10
 ANGLE_MAX = 190
@@ -26,7 +26,7 @@ last_duty = 4850   # ~1.48 ms neutral midpoint
 
 
 def make_servo(pin=SERVO_PIN):
-    """Return a 50 Hz PWM instance on GPIO 3 without jerking on init."""
+    """Return a 50 Hz PWM instance on GPIO 0 without jerking on init."""
     return PWM(Pin(pin), freq=50, duty_u16=0)
 
 

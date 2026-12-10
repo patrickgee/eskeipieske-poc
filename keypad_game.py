@@ -6,9 +6,6 @@ sit in the right place. Two difficulty modes (6 or 8 digit pool),
 hints and a hidden admin mode are kept from the original.
 
 Changes from keypad/main.py:
-- Display: this repo's oled.py (same 72x40 panel). The keypad no longer
-  shares GPIO5/6 with the I2C bus (pins were remapped, see below), so
-  the bus-recovery driver from keypad/oled.py is not needed here.
 - Sound: every event sounds through sound_lab + melodies (key ticks,
   error buzz, hint chime, game-over melody, victory fanfare).
 - Win: guessing the code plays victory_fanfare and then runs the
@@ -18,12 +15,17 @@ Changes from keypad/main.py:
   (sound_lab.visualization("none")) so the game owns the OLED.
 
 Wiring (4x4 matrix keypad):
-  rows GPIO 7, 8, 9, 10   (input, pull-up)
-  cols GPIO 0, 1, 2, 20   (open-drain)
-The original keypad project used GPIO 3-10, but here GPIO 3 is the
-servo, GPIO 4 the buzzer and GPIO 5/6 the OLED I2C bus - so the keypad
-moved to the free pins above. Adjust KEYPAD_ROWS/KEYPAD_COLS to match
-the actual wiring.
+  rows GPIO 3, 4, 5, 6   (input, pull-up)
+  cols GPIO 7, 8, 9, 10  (open-drain)
+Rows 5/6 SHARE the OLED's I2C bus (SDA GPIO5, SCL GPIO6), exactly as in
+the original keypad project. Because of this the columns MUST be
+open-drain: value(1) releases the line instead of driving it high, so a
+held key can never back-drive SDA/SCL against the I2C peripheral. The
+repo's oled.py is the hardened driver from keypad/oled.py: show()
+recovers the bus and retries when a held key corrupts a transaction.
+
+Full pin map: servo PWM GPIO 0, buzzer GPIO 1, keypad rows 3-6,
+keypad cols 7-10, OLED I2C SDA 5 / SCL 6 (shared with rows 5/6).
 
 Run it from the REPL:  import keypad_game; keypad_game.run()
 or push it to the board as main.py to start at boot.
@@ -44,9 +46,10 @@ from oled import OLED
 
 # --- Keypad wiring -----------------------------------------------------------
 # 4x4 matrix keypad. Rows are inputs with pull-ups, columns are open-drain
-# (a column only ever pulls low or releases - it never drives high).
-KEYPAD_ROWS = (7, 8, 9, 10)
-KEYPAD_COLS = (0, 1, 2, 20)
+# (a column only ever pulls low or releases - it never drives high). The
+# open-drain columns are what make sharing GPIO5/6 with the I2C bus safe.
+KEYPAD_ROWS = (3, 4, 5, 6)
+KEYPAD_COLS = (7, 8, 9, 10)
 
 ROWS = [Pin(p, Pin.IN, Pin.PULL_UP) for p in KEYPAD_ROWS]
 COLS = [Pin(p, Pin.OPEN_DRAIN) for p in KEYPAD_COLS]
@@ -262,7 +265,7 @@ def show_hint():
 def win_sequence():
     """Correct code: fanfare, then the servo door opens dramatically.
 
-    most_dramatic_sweep() creates its own servo on GPIO 3 and deinit/reinit
+    most_dramatic_sweep() creates its own servo on GPIO 0 and deinit/reinit
     the PWM around every sound phrase, so the buzzer's frequency changes
     never corrupt the 50 Hz servo pulse. Until this point the servo is not
     initialized at all, so game sounds play without any PWM conflicts.

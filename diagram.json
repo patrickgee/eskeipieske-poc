@@ -31,6 +31,13 @@
       "left": -151.8,
       "rotate": 270,
       "attrs": {}
+    },
+    {
+      "type": "wokwi-membrane-keypad",
+      "id": "keypad1",
+      "top": -320,
+      "left": -60,
+      "attrs": {}
     }
   ],
   "connections": [
@@ -40,11 +47,19 @@
     [ "oled1:VCC", "esp:3V3.1", "red", [ "h-47.85", "v105.6" ] ],
     [ "oled1:SCL", "esp:6", "green", [ "h48.3", "v172.8" ] ],
     [ "esp:5", "oled1:SDA", "green", [ "h8.32", "v-182.4" ] ],
-    [ "bz1:2", "esp:4", "red", [ "v0" ] ],
+    [ "bz1:2", "esp:1", "red", [ "v0" ] ],
     [ "bz1:1", "esp:GND.7", "black", [ "v76.8", "h-105.6", "v9.6" ] ],
     [ "servo1:GND", "esp:GND.5", "black", [ "v0" ] ],
-    [ "servo1:PWM", "esp:3", "green", [ "v9.6", "h29", "v-38.4" ] ],
-    [ "servo1:V+", "esp:5V.2", "red", [ "v0" ] ]
+    [ "servo1:PWM", "esp:0", "green", [ "v9.6", "h29", "v-38.4" ] ],
+    [ "servo1:V+", "esp:5V.2", "red", [ "v0" ] ],
+    [ "keypad1:R1", "esp:3", "orange", [ "v0" ] ],
+    [ "keypad1:R2", "esp:4", "orange", [ "v0" ] ],
+    [ "keypad1:R3", "esp:5", "orange", [ "v0" ] ],
+    [ "keypad1:R4", "esp:6", "orange", [ "v0" ] ],
+    [ "keypad1:C1", "esp:7", "blue", [ "v0" ] ],
+    [ "keypad1:C2", "esp:8", "blue", [ "v0" ] ],
+    [ "keypad1:C3", "esp:9", "blue", [ "v0" ] ],
+    [ "keypad1:C4", "esp:10", "blue", [ "v0" ] ]
   ],
   "dependencies": {}
 }

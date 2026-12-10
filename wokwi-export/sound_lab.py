@@ -28,7 +28,7 @@ import math
 import time
 from machine import I2C, Pin, PWM, Timer
 
-SPEAKER_PIN = 4  # GPIO driving the buzzer/speaker - change to match the wiring
+SPEAKER_PIN = 1  # GPIO driving the buzzer/speaker - change to match the wiring
 
 # --- OLED display (optional) -----------------------------------------------
 # 0.42" 72x40 SSD1306 on I2C, SDA GPIO5 / SCL GPIO6 (confirmed by NOTES.md).
